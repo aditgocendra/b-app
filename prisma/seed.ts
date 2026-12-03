@@ -93,6 +93,13 @@ async function main() {
       status: 'ACTIVE' as const,
     },
     {
+      key: 'warehouse_admin',
+      name: 'Warehouse Admin',
+      description: 'Responsible for warehouse operations, including managing stock, shipments, and inventory counts.',
+      isSystem: true,
+      status: 'ACTIVE' as const,
+    },
+    {
       key: 'cashier',
       name: 'Cashier',
       description: 'Frontline retail point of sale counter operator, checkout receipts, and cash register shifts.',
@@ -127,6 +134,13 @@ async function main() {
         'pos.orders.view',
         'user.view', 'role.view', 'access.view',
       ]
+    } else if (roleData.key === 'warehouse_admin') {
+      rolePermCodes = [
+        'product.view',
+        'warehouse.view', 'warehouse.manage',
+        'transfer.view', 'transfer.create', 'transfer.approve',
+        'opname.view', 'opname.create',
+      ]
     } else {
       rolePermCodes = [
         'pos.cashier', 'pos.orders.view',
@@ -155,6 +169,35 @@ async function main() {
   }
 
   console.log('Successfully seeded default roles and role permissions.')
+
+  // --- SEED WAREHOUSE ADMIN USER ---
+  console.log('Seeding warehouse_admin user...')
+  const whAdminRole = await prisma.role.findUnique({ where: { key: 'warehouse_admin' } })
+  if (!whAdminRole) {
+    throw new Error('Role warehouse_admin not found')
+  }
+
+  const defaultPasswordHash = await Bun.password.hash('WhAdmin1234!')
+  const whAdminUser = await prisma.user.upsert({
+    where: { email: 'warehouse.admin@cronsyst.com' },
+    update: {
+      roleId: whAdminRole.id,
+      fullName: 'Budi Santoso (Warehouse Manager)',
+    },
+    create: {
+      email: 'warehouse.admin@cronsyst.com',
+      username: 'wh_admin01',
+      fullName: 'Budi Santoso (Warehouse Manager)',
+      password: defaultPasswordHash,
+      phoneNumber: '081234567890',
+      roleId: whAdminRole.id,
+      status: 'ACTIVE',
+    },
+  })
+
+  console.log(`Seeded warehouse_admin user: ${whAdminUser.username} (${whAdminUser.email})`)
+
+  console.log('Master data, and warehouse_admin seeded successfully.')
 }
 
 main()
