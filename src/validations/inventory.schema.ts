@@ -76,6 +76,14 @@ export const CreateStockTransferSchema = z.object({
   items: z.array(StockTransferItemInputSchema).min(1, 'At least 1 transfer item is required'),
 })
 
+export const UpdateStockTransferSchema = z.object({
+  fromWarehouseId: z.string().uuid().nullable().optional(),
+  toWarehouseId: z.string().uuid(),
+  status: z.enum(['REQUESTED', 'DRAFT', 'IN_TRANSIT']).optional().default('REQUESTED'),
+  notes: z.string().nullable().optional(),
+  items: z.array(StockTransferItemInputSchema).min(1, 'At least 1 transfer item is required'),
+})
+
 export const ApproveStockTransferSchema = z.object({
   fromWarehouseId: z.string().uuid(),
 })
@@ -107,6 +115,7 @@ export type AddStockBatchInput = z.input<typeof AddStockBatchSchema>
 export type DeductStockInput = z.input<typeof DeductStockSchema>
 export type ActivateInboundBatchInput = z.input<typeof ActivateInboundBatchSchema>
 export type CreateStockTransferInput = z.input<typeof CreateStockTransferSchema>
+export type UpdateStockTransferInput = z.input<typeof UpdateStockTransferSchema>
 export type ApproveStockTransferInput = z.input<typeof ApproveStockTransferSchema>
 export type ListStockTransfersQueryInput = z.input<typeof ListStockTransfersQuerySchema>
 export type ListWarehouseInventoryQueryInput = z.input<typeof ListWarehouseInventoryQuerySchema>

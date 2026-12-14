@@ -1,28 +1,52 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest'
 import { prisma } from '../src/db/prisma'
 import { ProductService } from '../src/services/product.service'
-import { cleanupProductAndInventoryTables } from './cleanup'
+import { cleanupScopedTestData } from './cleanup'
 
 describe('ProductService & Invariants', () => {
   let categoryId: string
   let brandId: string
+  const createdProductIds: string[] = []
+  const createdWarehouseIds: string[] = []
+  const TEST_CATEGORY_CODE = 'T9E'
+  const TEST_BRAND_SLUG = 'test-acme-brand'
+  const TEST_WAREHOUSE_CODES = ['TWH01', 'TWH02']
+  const TEST_SKUS = ['SGP-01', 'SVI-01', 'SVI-02', 'CAM-01', 'FSP-01', 'STK-01', 'VIP-01']
+
+  async function cleanupThisSuite() {
+    await cleanupScopedTestData({
+      productIds: createdProductIds,
+      categoryIds: categoryId ? [categoryId] : [],
+      brandIds: brandId ? [brandId] : [],
+      warehouseIds: createdWarehouseIds,
+      categoryCodes: [TEST_CATEGORY_CODE],
+      brandSlugs: [TEST_BRAND_SLUG],
+      warehouseCodes: TEST_WAREHOUSE_CODES,
+      variantSkus: TEST_SKUS,
+    })
+    createdProductIds.length = 0
+    createdWarehouseIds.length = 0
+  }
 
   beforeEach(async () => {
-    await cleanupProductAndInventoryTables()
+    await cleanupThisSuite()
 
     const cat = await prisma.category.create({
-      data: { name: 'Electronics', code: 'ELC' },
+      data: { name: 'Test Electronics', code: TEST_CATEGORY_CODE },
     })
     categoryId = cat.id
 
     const br = await prisma.brand.create({
-      data: { name: 'Acme Brand', slug: 'acme-brand' },
+      data: { name: 'Test Acme Brand', slug: TEST_BRAND_SLUG },
     })
     brandId = br.id
   })
 
+  afterEach(async () => {
+    await cleanupThisSuite()
+  })
+
   afterAll(async () => {
-    await cleanupProductAndInventoryTables()
     await prisma.$disconnect()
   })
 
@@ -108,8 +132,9 @@ describe('ProductService & Invariants', () => {
     })
 
     const wh = await prisma.warehouse.create({
-      data: { code: 'WHTST', name: 'Test Warehouse' },
+      data: { code: 'TWH01', name: 'Test Warehouse' },
     })
+    createdWarehouseIds.push(wh.id)
 
     // Set custom costPrice and sellingPrice in warehouse
     await prisma.warehouseInventory.create({
@@ -134,8 +159,9 @@ describe('ProductService & Invariants', () => {
 
   it('Saves initial stock, sellingPrice, and costPrice into WarehouseInventory when warehouseId is provided', async () => {
     const wh = await prisma.warehouse.create({
-      data: { code: 'WHCRT', name: 'Create Test Warehouse' },
+      data: { code: 'TWH02', name: 'Create Test Warehouse' },
     })
+    createdWarehouseIds.push(wh.id)
 
     const created = await ProductService.createProduct({
       categoryId,

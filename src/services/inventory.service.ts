@@ -1,6 +1,7 @@
 import { prisma } from '../db/prisma'
 import { Prisma, BatchStatus, TransferStatus } from '@prisma/client'
 import { logger } from '../utils/logger'
+import { StorageService } from './storage.service'
 import type {
   CreateWarehouseInput,
   UpdateWarehouseInput,
@@ -8,6 +9,7 @@ import type {
   DeductStockInput,
   ActivateInboundBatchInput,
   CreateStockTransferInput,
+  UpdateStockTransferInput,
   ApproveStockTransferInput,
   ListStockTransfersQueryInput,
   ListWarehouseInventoryQueryInput,
@@ -597,6 +599,19 @@ export class InventoryService {
     })
   }
 
+  static async deleteStockTransfer(transferId: string) {
+    const transfer = await prisma.stockTransfer.findUnique({ where: { id: transferId } })
+    if (!transfer) throw new Error(`Stock transfer ${transferId} not found`)
+    if (transfer.status === TransferStatus.COMPLETED || transfer.status === TransferStatus.IN_TRANSIT) {
+      throw new Error(`Cannot delete transfer that is already ${transfer.status}`)
+    }
+
+    return prisma.$transaction(async (tx) => {
+      await tx.stockTransferItem.deleteMany({ where: { transferId } })
+      return tx.stockTransfer.delete({ where: { id: transferId } })
+    })
+  }
+
   // --- WAREHOUSE MANAGEMENT ---
   static async listWarehouses() {
     return prisma.warehouse.findMany({
@@ -763,6 +778,116 @@ export class InventoryService {
     })
   }
 
+  /**
+   * Update a DRAFT or REQUESTED stock transfer (warehouses, status, notes, items).
+   */
+  static async updateStockTransfer(id: string, input: UpdateStockTransferInput) {
+    const existing = await prisma.stockTransfer.findUnique({
+      where: { id },
+      include: { items: true },
+    })
+
+    if (!existing) {
+      throw new Error('Stock transfer not found')
+    }
+
+    if (
+      existing.status !== TransferStatus.DRAFT &&
+      existing.status !== TransferStatus.REQUESTED
+    ) {
+      throw new Error('Only DRAFT or REQUESTED stock transfers can be edited')
+    }
+
+    const status = input.status || existing.status
+
+    if (status === TransferStatus.REQUESTED) {
+      for (const item of input.items) {
+        if (!item.requestedQty || item.requestedQty <= 0) {
+          throw new Error('Pull transfer (REQUESTED) requires positive requestedQty for every item')
+        }
+      }
+    } else {
+      if (!input.fromWarehouseId) {
+        throw new Error('Push transfer requires fromWarehouseId')
+      }
+      for (const item of input.items) {
+        if (!item.shippedQty || item.shippedQty <= 0) {
+          throw new Error('Push transfer requires positive shippedQty for every item')
+        }
+      }
+    }
+
+    if (input.fromWarehouseId && input.fromWarehouseId === input.toWarehouseId) {
+      throw new Error('Source warehouse and destination warehouse cannot be the same')
+    }
+
+    if (input.fromWarehouseId) {
+      const fromWh = await prisma.warehouse.findUnique({ where: { id: input.fromWarehouseId } })
+      if (!fromWh) throw new Error(`Source warehouse ${input.fromWarehouseId} not found`)
+    }
+    const toWh = await prisma.warehouse.findUnique({ where: { id: input.toWarehouseId } })
+    if (!toWh) throw new Error(`Destination warehouse ${input.toWarehouseId} not found`)
+
+    return prisma.$transaction(async (tx) => {
+      await tx.stockTransferItem.deleteMany({
+        where: { transferId: id },
+      })
+
+      const transfer = await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          fromWarehouseId: input.fromWarehouseId ?? null,
+          toWarehouseId: input.toWarehouseId,
+          status,
+          notes: input.notes ?? null,
+          items: {
+            create: input.items.map((it) => ({
+              variantId: it.variantId,
+              requestedQty: it.requestedQty ?? null,
+              shippedQty: it.shippedQty ?? null,
+            })),
+          },
+        },
+        include: {
+          fromWarehouse: true,
+          toWarehouse: true,
+          items: {
+            include: { variant: true },
+          },
+        },
+      })
+
+      if (status === TransferStatus.IN_TRANSIT) {
+        if (!transfer.fromWarehouseId) {
+          throw new Error('Cannot ship transfer without fromWarehouseId')
+        }
+
+        for (const item of transfer.items) {
+          const qtyToShip = item.shippedQty ?? item.requestedQty ?? 0
+          if (qtyToShip <= 0) {
+            throw new Error(`Invalid shipping quantity for variant ${item.variantId}`)
+          }
+
+          const deduction = await InventoryService.deductStockFIFO(tx, {
+            warehouseId: transfer.fromWarehouseId,
+            variantId: item.variantId,
+            qty: qtyToShip,
+          })
+
+          await tx.stockTransferItem.update({
+            where: { id: item.id },
+            data: {
+              shippedQty: qtyToShip,
+              batchAllocations: deduction.allocations as unknown as Prisma.InputJsonValue,
+            },
+          })
+        }
+      }
+
+      return transfer
+    })
+  }
+
   // --- LIST TRANSFERS ---
   static async listStockTransfers(filter: ListStockTransfersQueryInput) {
     const page = Math.max(1, Number(filter.page) || 1)
@@ -794,7 +919,13 @@ export class InventoryService {
           items: {
             include: {
               variant: {
-                include: { product: true },
+                include: {
+                  product: true,
+                  image: true,
+                  inventories: {
+                    select: { warehouseId: true, stockOnHand: true },
+                  },
+                },
               },
             },
           },
@@ -802,8 +933,37 @@ export class InventoryService {
       }),
     ])
 
+    const formattedTransfers = transfers.map((tr) => ({
+      ...tr,
+      items: tr.items.map((it) => {
+        const invs = it.variant?.inventories ?? []
+        const stockOnHand = tr.fromWarehouseId
+          ? (invs.find((inv) => inv.warehouseId === tr.fromWarehouseId)?.stockOnHand ?? 0)
+          : invs.reduce((sum, inv) => sum + inv.stockOnHand, 0)
+
+        return {
+          ...it,
+          variant: it.variant
+            ? {
+                ...it.variant,
+                stockOnHand,
+                image: StorageService.toPublicUrl(
+                  it.variant.image?.url ?? it.variant.product?.thumb ?? null,
+                ),
+                product: it.variant.product
+                  ? {
+                      ...it.variant.product,
+                      thumb: StorageService.toPublicUrl(it.variant.product.thumb),
+                    }
+                  : null,
+              }
+            : null,
+        }
+      }),
+    }))
+
     return {
-      transfers,
+      transfers: formattedTransfers,
       pagination: {
         page,
         limit,
