@@ -6,6 +6,7 @@ import {
   DeductStockSchema,
   ActivateInboundBatchSchema,
   CreateStockTransferSchema,
+  UpdateStockTransferSchema,
   ApproveStockTransferSchema,
   ListStockTransfersQuerySchema,
   ListWarehouseInventoryQuerySchema,
@@ -263,6 +264,27 @@ const createTransferRoute = createRoute({
   },
 })
 
+// 9b. Update Stock Transfer (DRAFT / REQUESTED)
+const updateTransferRoute = createRoute({
+  method: 'put',
+  path: '/transfers/:id',
+  tags: ['Stock Transfers'],
+  summary: 'Update Stock Transfer',
+  description: 'Update a DRAFT or REQUESTED stock transfer.',
+  middleware: [verifyJwt, requirePermission('transfer.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: UpdateStockTransferSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Stock transfer updated',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
 // 10. Approve Stock Transfer
 const approveTransferRoute = createRoute({
   method: 'post',
@@ -372,6 +394,26 @@ const cancelTransferRoute = createRoute({
   responses: {
     200: {
       description: 'Transfer cancelled',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 15. Delete Stock Transfer (DRAFT / REQUESTED / CANCELLED / REJECTED)
+const deleteTransferRoute = createRoute({
+  method: 'delete',
+  path: '/transfers/:id',
+  tags: ['Stock Transfers'],
+  summary: 'Delete Stock Transfer',
+  description: 'Delete a DRAFT, REQUESTED, CANCELLED, or REJECTED stock transfer.',
+  middleware: [verifyJwt, requirePermission('transfer.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Transfer deleted',
       content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
     },
     400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
@@ -502,6 +544,17 @@ inventoryRouter.openapi(createTransferRoute, async (c) => {
   }
 })
 
+inventoryRouter.openapi(updateTransferRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const body = c.req.valid('json')
+    const result = await InventoryService.updateStockTransfer(id, body)
+    return c.json({ success: true, message: 'Stock transfer updated successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, 400)
+  }
+})
+
 inventoryRouter.openapi(approveTransferRoute, async (c) => {
   try {
     const { id } = c.req.valid('param')
@@ -550,6 +603,16 @@ inventoryRouter.openapi(cancelTransferRoute, async (c) => {
     const body = c.req.valid('json')
     const result = await InventoryService.cancelStockTransfer(id, body?.notes)
     return c.json({ success: true, message: 'Transfer cancelled successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, 400)
+  }
+})
+
+inventoryRouter.openapi(deleteTransferRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const result = await InventoryService.deleteStockTransfer(id)
+    return c.json({ success: true, message: 'Transfer deleted successfully', data: result }, 200)
   } catch (error: any) {
     return c.json({ success: false, message: error.message }, 400)
   }

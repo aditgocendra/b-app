@@ -1,43 +1,68 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest'
 import { prisma } from '../src/db/prisma'
 import { InventoryService } from '../src/services/inventory.service'
 import { BatchStatus, TransferStatus } from '@prisma/client'
-import { cleanupProductAndInventoryTables } from './cleanup'
+import { cleanupScopedTestData } from './cleanup'
 
 describe('InventoryService & Invariants', () => {
   let whOriginId: string
   let whDestId: string
   let variantId: string
+  let categoryId: string
+  let productId: string
+  const createdTransferIds: string[] = []
+  const TEST_WAREHOUSE_CODES = ['TIW01', 'TIW02']
+  const TEST_CATEGORY_CODE = 'T9G'
+  const TEST_PRODUCT_SLUG = 'test-item-alpha'
+  const TEST_VARIANT_SKU = 'TEST-ALPHA-01'
+
+  async function cleanupThisSuite() {
+    await cleanupScopedTestData({
+      transferIds: createdTransferIds,
+      warehouseIds: [whOriginId, whDestId].filter(Boolean),
+      productIds: productId ? [productId] : [],
+      categoryIds: categoryId ? [categoryId] : [],
+      warehouseCodes: TEST_WAREHOUSE_CODES,
+      categoryCodes: [TEST_CATEGORY_CODE],
+      productSlugs: [TEST_PRODUCT_SLUG],
+      variantSkus: [TEST_VARIANT_SKU],
+    })
+    createdTransferIds.length = 0
+  }
 
   beforeEach(async () => {
-    await cleanupProductAndInventoryTables()
+    await cleanupThisSuite()
 
     // Setup base warehouses
     const wh1 = await prisma.warehouse.create({
-      data: { code: 'WH001', name: 'Origin Warehouse' },
+      data: { code: 'TIW01', name: 'Origin Warehouse' },
     })
     whOriginId = wh1.id
 
     const wh2 = await prisma.warehouse.create({
-      data: { code: 'WH002', name: 'Destination Warehouse' },
+      data: { code: 'TIW02', name: 'Destination Warehouse' },
     })
     whDestId = wh2.id
 
     // Setup base product & variant
     const cat = await prisma.category.create({
-      data: { name: 'General', code: 'GEN' },
+      data: { name: 'Test General', code: TEST_CATEGORY_CODE },
     })
+    categoryId = cat.id
+
     const prod = await prisma.product.create({
       data: {
-        name: 'Item Alpha',
-        slug: 'item-alpha',
+        name: 'Test Item Alpha',
+        slug: TEST_PRODUCT_SLUG,
         categoryId: cat.id,
       },
     })
+    productId = prod.id
+
     const variant = await prisma.productVariant.create({
       data: {
         productId: prod.id,
-        sku: 'ALPHA-01',
+        sku: TEST_VARIANT_SKU,
         name: 'Alpha Variant',
         isDefault: true,
       },
@@ -45,8 +70,11 @@ describe('InventoryService & Invariants', () => {
     variantId = variant.id
   })
 
+  afterEach(async () => {
+    await cleanupThisSuite()
+  })
+
   afterAll(async () => {
-    await cleanupProductAndInventoryTables()
     await prisma.$disconnect()
   })
 
@@ -202,6 +230,7 @@ describe('InventoryService & Invariants', () => {
       notes: 'Pull requisition from Branch Hub',
       items: [{ variantId, requestedQty: 10 }],
     })
+    createdTransferIds.push(pullTransfer.id)
 
     expect(pullTransfer.status).toBe(TransferStatus.REQUESTED)
     expect(pullTransfer.fromWarehouseId).toBeNull()
