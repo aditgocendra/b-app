@@ -84,6 +84,7 @@ model User {
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   warehouses          Warehouse[]
+  posSettingsUpdated  PosSetting[]         @relation("PosSettingUpdatedBy")
 
   @@index([roleId])
   @@map("users")
@@ -239,6 +240,7 @@ model Warehouse {
   inventories       WarehouseInventory[]
   outgoingTransfers StockTransfer[]      @relation("TransferFrom")
   incomingTransfers StockTransfer[]      @relation("TransferTo")
+  posSettings       PosSetting[]         @relation("PosSettingDefaultWarehouse")
 
   @@index([userId])
   @@map("warehouses")
@@ -317,3 +319,56 @@ model StockTransferItem {
   @@unique([transferId, variantId])
   @@map("stock_transfer_items")
 }
+
+// ==========================================
+// POINT OF SALE (POS) SETTINGS & NUMBERING
+// ==========================================
+
+enum PosDateTokenFormat {
+  NONE
+  YYMMDD
+  YYYYMMDD
+  YYMM
+  YYYYMM
+}
+
+enum PosCounterResetSchedule {
+  DAILY
+  MONTHLY
+  YEARLY
+  NEVER
+}
+
+model PosSetting {
+  id                        String                  @id @default(uuid(7))
+  txPrefix                  String                  @default("ID") @map("tx_prefix") @db.VarChar(10)
+  txDateToken               PosDateTokenFormat      @map("tx_date_token")
+  txSequenceDigit           Int                     @default(5) @map("tx_sequence_digit")
+  txSeparator               String                  @default("-") @map("tx_separator") @db.VarChar(3)
+  txResetSchedule           PosCounterResetSchedule @map("tx_reset_schedule")
+  defaultWarehouseId        String?                 @map("default_warehouse_id") @db.Uuid
+  defaultTaxPercentage      Decimal                 @default(11) @map("default_tax_percentage") @db.Decimal(5, 2)
+  autoPrintReceipt          Boolean                 @default(true) @map("auto_print_receipt")
+  allowManualItemDiscount   Boolean                 @default(true) @map("allow_manual_item_discount")
+  updatedById               String?                 @map("updated_by_id")
+  createdAt                 DateTime                @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                 DateTime                @updatedAt @map("updated_at") @db.Timestamptz()
+
+  defaultWarehouse Warehouse? @relation("PosSettingDefaultWarehouse", fields: [defaultWarehouseId], references: [id], onDelete: SetNull)
+  updatedBy        User?      @relation("PosSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([defaultWarehouseId])
+  @@index([updatedById])
+  @@map("pos_settings")
+}
+
+model PosSequenceCounter {
+  id         String   @id @default(uuid(7))
+  periodKey  String   @unique @map("period_key") @db.VarChar(20)
+  lastNumber Int      @default(0) @map("last_number")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("pos_sequence_counters")
+}
+

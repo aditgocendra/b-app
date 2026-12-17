@@ -43,6 +43,8 @@ export const defaultPermissions = [
   { code: 'pos.cashier', name: 'Operate Cashier Register', module: 'pos', action: 'manage', description: 'Allows accessing fullscreen cashier station to charge cart orders.' },
   { code: 'pos.orders.view', name: 'View Cashier Invoices', module: 'pos', action: 'view', description: 'Allows viewing receipt records and shift sales summaries.' },
   { code: 'pos.orders.refund', name: 'Void / Refund Orders', module: 'pos', action: 'delete', description: 'Allows refunding, returning, or voiding cashier transactions.' },
+  { code: 'pos.settings.view', name: 'View POS Settings', module: 'pos', action: 'view', description: 'Allows viewing POS configuration such as receipt templates, tax rules, and register preferences.' },
+  { code: 'pos.settings.manage', name: 'Manage POS Settings', module: 'pos', action: 'manage', description: 'Allows updating POS configuration including receipt templates, tax rules, and register preferences.' },
 
   // User & Access Management
   { code: 'user.view', name: 'View System Users', module: 'user', action: 'view', description: 'Allows browsing registered employee accounts and roles.' },
@@ -131,7 +133,7 @@ async function main() {
         'category.view', 'category.create', 'category.edit', 'category.delete',
         'merk.view', 'merk.create', 'merk.edit', 'merk.delete',
         'warehouse.view', 'transfer.view', 'opname.view',
-        'pos.orders.view',
+        'pos.orders.view', 'pos.settings.view', 'pos.settings.manage',
         'user.view', 'role.view', 'access.view',
       ]
     } else if (roleData.key === 'warehouse_admin') {
@@ -140,6 +142,7 @@ async function main() {
         'warehouse.view', 'warehouse.manage',
         'transfer.view', 'transfer.create', 'transfer.approve',
         'opname.view', 'opname.create',
+        'pos.settings.view',
       ]
     } else {
       rolePermCodes = [
