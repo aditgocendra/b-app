@@ -60,6 +60,56 @@ export const ActivateInboundBatchSchema = z.object({
   newSellingPrice: z.union([z.number().positive(), z.string().regex(/^\d+(\.\d{1,2})?$/)]).optional(),
 })
 
+// --- STOCK OPNAME SCHEMAS ---
+export const OpnameStatusEnum = z.enum(['DRAFT', 'COMPLETED', 'CANCELLED'])
+export const OpnameMethodEnum = z.enum(['FULL_COUNT', 'CYCLE_COUNT', 'SPOT_CHECK'])
+export const OpnameItemConditionEnum = z.enum(['GOOD', 'DAMAGED', 'MISSING'])
+
+const AuditDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Audit date must use YYYY-MM-DD format')
+
+export const StockOpnameItemInputSchema = z.object({
+  variantId: z.string().uuid(),
+  countedQty: z.number().int().nonnegative().nullable().optional().default(null),
+  condition: OpnameItemConditionEnum.optional().default('GOOD'),
+  notes: z.string().max(500).nullable().optional(),
+})
+
+export const CreateStockOpnameSchema = z.object({
+  warehouseId: z.string().uuid(),
+  auditDate: AuditDateSchema,
+  recorderId: z.string().uuid(),
+  method: OpnameMethodEnum.optional().default('FULL_COUNT'),
+  notes: z.string().max(500).nullable().optional(),
+  items: z.array(StockOpnameItemInputSchema).min(1, 'At least 1 opname item is required'),
+})
+
+export const UpdateStockOpnameSchema = CreateStockOpnameSchema
+
+export const ListStockOpnamesQuerySchema = z.object({
+  search: z.string().optional(),
+  warehouseId: z.string().uuid().optional(),
+  status: OpnameStatusEnum.optional(),
+  page: z.string().regex(/^\d+$/).optional().default('1'),
+  limit: z.string().regex(/^\d+$/).optional().default('10'),
+})
+
+export const ListOpnameCandidatesQuerySchema = z.object({
+  warehouseId: z.string().uuid(),
+  categoryId: z.string().optional(),
+  brandId: z.string().optional(),
+  search: z.string().optional(),
+})
+
+export const CancelStockOpnameSchema = z.object({
+  notes: z.string().max(500).nullable().optional(),
+})
+
+export const BulkDeleteStockOpnamesSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, 'At least 1 stock opname id is required'),
+})
+
 // --- STOCK TRANSFER SCHEMAS ---
 export const StockTransferItemInputSchema = z.object({
   variantId: z.string().uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174002' }),
@@ -119,3 +169,11 @@ export type UpdateStockTransferInput = z.input<typeof UpdateStockTransferSchema>
 export type ApproveStockTransferInput = z.input<typeof ApproveStockTransferSchema>
 export type ListStockTransfersQueryInput = z.input<typeof ListStockTransfersQuerySchema>
 export type ListWarehouseInventoryQueryInput = z.input<typeof ListWarehouseInventoryQuerySchema>
+export type StockOpnameItemInput = z.input<typeof StockOpnameItemInputSchema>
+export type CreateStockOpnameInput = z.input<typeof CreateStockOpnameSchema>
+export type UpdateStockOpnameInput = z.input<typeof UpdateStockOpnameSchema>
+export type ListStockOpnamesQueryInput = z.input<typeof ListStockOpnamesQuerySchema>
+export type ListOpnameCandidatesQueryInput = z.input<typeof ListOpnameCandidatesQuerySchema>
+export type CancelStockOpnameInput = z.input<typeof CancelStockOpnameSchema>
+export type BulkDeleteStockOpnamesInput = z.input<typeof BulkDeleteStockOpnamesSchema>
+

@@ -11,9 +11,16 @@ import {
   ListStockTransfersQuerySchema,
   ListWarehouseInventoryQuerySchema,
   ListVariantBatchesQuerySchema,
+  CreateStockOpnameSchema,
+  UpdateStockOpnameSchema,
+  ListStockOpnamesQuerySchema,
+  ListOpnameCandidatesQuerySchema,
+  CancelStockOpnameSchema,
+  BulkDeleteStockOpnamesSchema,
 } from '../../validations/inventory.schema'
 import { ApiResponseSchema, ErrorResponseSchema } from '../../validations/auth.schema'
 import { InventoryService } from '../../services/inventory.service'
+import { OpnameService, OpnameServiceError } from '../../services/opname.service'
 import { verifyJwt, requirePermission } from '../../middlewares/auth'
 import { prisma } from '../../db/prisma'
 
@@ -420,6 +427,206 @@ const deleteTransferRoute = createRoute({
   },
 })
 
+// 16. List Opname Recorders
+const listOpnameRecordersRoute = createRoute({
+  method: 'get',
+  path: '/opnames/recorders',
+  tags: ['Stock Opnames'],
+  summary: 'List Stock Opname Recorders',
+  description: 'List active users that can be assigned as a stock opname recorder.',
+  middleware: [verifyJwt, requirePermission('opname.view')] as const,
+  responses: {
+    200: {
+      description: 'Recorders list',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 17. List Opname Candidates
+const listOpnameCandidatesRoute = createRoute({
+  method: 'get',
+  path: '/opnames/candidates',
+  tags: ['Stock Opnames'],
+  summary: 'List Stock Opname Candidates',
+  description: 'List warehouse inventory variants available to be counted.',
+  middleware: [verifyJwt, requirePermission('opname.view')] as const,
+  request: {
+    query: ListOpnameCandidatesQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Opname candidates list',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 18. List Stock Opnames
+const listOpnamesRoute = createRoute({
+  method: 'get',
+  path: '/opnames',
+  tags: ['Stock Opnames'],
+  summary: 'List Stock Opnames',
+  description: 'Retrieve paginated physical inventory audit records.',
+  middleware: [verifyJwt, requirePermission('opname.view')] as const,
+  request: {
+    query: ListStockOpnamesQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Stock opnames list',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 19. Get Stock Opname Detail
+const getOpnameRoute = createRoute({
+  method: 'get',
+  path: '/opnames/:id',
+  tags: ['Stock Opnames'],
+  summary: 'Get Stock Opname Detail',
+  description: 'Retrieve a stock opname record with all audited items.',
+  middleware: [verifyJwt, requirePermission('opname.view')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Stock opname detail',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    404: { description: 'Not Found', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 20. Create Stock Opname
+const createOpnameRoute = createRoute({
+  method: 'post',
+  path: '/opnames',
+  tags: ['Stock Opnames'],
+  summary: 'Create Stock Opname',
+  description: 'Create a DRAFT physical inventory audit with counted item snapshots.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    body: { content: { 'application/json': { schema: CreateStockOpnameSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Stock opname created',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 21. Update Stock Opname
+const updateOpnameRoute = createRoute({
+  method: 'put',
+  path: '/opnames/:id',
+  tags: ['Stock Opnames'],
+  summary: 'Update Stock Opname',
+  description: 'Update a DRAFT stock opname and refresh its item snapshots.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: UpdateStockOpnameSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Stock opname updated',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 22. Complete Stock Opname
+const completeOpnameRoute = createRoute({
+  method: 'post',
+  path: '/opnames/:id/complete',
+  tags: ['Stock Opnames'],
+  summary: 'Complete Stock Opname',
+  description: 'Finalize a DRAFT audit and apply stock adjustments for counted discrepancies.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Stock opname completed',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 23. Cancel Stock Opname
+const cancelOpnameRoute = createRoute({
+  method: 'post',
+  path: '/opnames/:id/cancel',
+  tags: ['Stock Opnames'],
+  summary: 'Cancel Stock Opname',
+  description: 'Cancel a DRAFT stock opname record.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: CancelStockOpnameSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Stock opname cancelled',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 24. Delete Stock Opname
+const deleteOpnameRoute = createRoute({
+  method: 'delete',
+  path: '/opnames/:id',
+  tags: ['Stock Opnames'],
+  summary: 'Delete Stock Opname',
+  description: 'Delete a DRAFT stock opname record.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Stock opname deleted',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
+// 25. Bulk Delete Stock Opnames
+const bulkDeleteOpnamesRoute = createRoute({
+  method: 'post',
+  path: '/opnames/bulk-delete',
+  tags: ['Stock Opnames'],
+  summary: 'Bulk Delete Stock Opnames',
+  description: 'Delete multiple DRAFT stock opname records.',
+  middleware: [verifyJwt, requirePermission('opname.create')] as const,
+  request: {
+    body: { content: { 'application/json': { schema: BulkDeleteStockOpnamesSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Stock opnames deleted',
+      content: { 'application/json': { schema: ApiResponseSchema(z.any()) } },
+    },
+    400: { description: 'Bad Request', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+})
+
 // --- HANDLERS ---
 inventoryRouter.openapi(listWarehousesRoute, async (c) => {
   try {
@@ -617,3 +824,112 @@ inventoryRouter.openapi(deleteTransferRoute, async (c) => {
     return c.json({ success: false, message: error.message }, 400)
   }
 })
+
+function opnameErrorStatus(error: unknown): number {
+  return error instanceof OpnameServiceError ? error.status : 400
+}
+
+inventoryRouter.openapi(listOpnameRecordersRoute, async (c) => {
+  try {
+    const result = await OpnameService.listRecorders()
+    return c.json({ success: true, message: 'Recorders retrieved successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(listOpnameCandidatesRoute, async (c) => {
+  try {
+    const query = c.req.valid('query')
+    const result = await OpnameService.getCandidates(query.warehouseId, query)
+    return c.json({ success: true, message: 'Opname candidates retrieved successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(listOpnamesRoute, async (c) => {
+  try {
+    const query = c.req.valid('query')
+    const result = await OpnameService.listOpnames(query)
+    return c.json({ success: true, message: 'Stock opnames retrieved successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(getOpnameRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const result = await OpnameService.getOpnameById(id)
+    return c.json({ success: true, message: 'Stock opname retrieved successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(createOpnameRoute, async (c) => {
+  try {
+    const body = c.req.valid('json')
+    const result = await OpnameService.createOpname(body)
+    return c.json({ success: true, message: 'Stock opname created successfully', data: result }, 201)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(updateOpnameRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const body = c.req.valid('json')
+    const result = await OpnameService.updateOpname(id, body)
+    return c.json({ success: true, message: 'Stock opname updated successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(completeOpnameRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const result = await OpnameService.completeOpname(id)
+    return c.json({ success: true, message: 'Stock opname completed successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(cancelOpnameRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    const body = c.req.valid('json')
+    const result = await OpnameService.cancelOpname(id, body?.notes)
+    return c.json({ success: true, message: 'Stock opname cancelled successfully', data: result }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(deleteOpnameRoute, async (c) => {
+  try {
+    const { id } = c.req.valid('param')
+    await OpnameService.deleteOpname(id)
+    return c.json({ success: true, message: 'Stock opname deleted successfully', data: { id } }, 200)
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
+inventoryRouter.openapi(bulkDeleteOpnamesRoute, async (c) => {
+  try {
+    const body = c.req.valid('json')
+    const deleted = await OpnameService.deleteOpnames(body.ids)
+    return c.json(
+      { success: true, message: 'Stock opnames deleted successfully', data: { deleted } },
+      200,
+    )
+  } catch (error: any) {
+    return c.json({ success: false, message: error.message }, opnameErrorStatus(error))
+  }
+})
+
