@@ -132,6 +132,24 @@ enum TransferStatus {
   CANCELLED // Dibatalkan
 }
 
+enum OpnameStatus {
+  DRAFT
+  COMPLETED
+  CANCELLED
+}
+
+enum OpnameMethod {
+  FULL_COUNT
+  CYCLE_COUNT
+  SPOT_CHECK
+}
+
+enum OpnameItemCondition {
+  GOOD
+  DAMAGED
+  MISSING
+}
+
 // ==========================================
 // MASTER CATALOG
 // ==========================================
@@ -216,6 +234,7 @@ model ProductVariant {
   image         ProductImage?        @relation(fields: [imageId], references: [id], onDelete: SetNull)
   inventories   WarehouseInventory[]
   transferItems StockTransferItem[]
+  opnameItems   StockOpnameItem[]
 
   @@index([productId])
   @@index([imageId])
