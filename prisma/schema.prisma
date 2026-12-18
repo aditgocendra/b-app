@@ -84,7 +84,7 @@ model User {
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   warehouses          Warehouse[]
-  opnames             StockOpname[]
+  posSettingsUpdated  PosSetting[]         @relation("PosSettingUpdatedBy")
 
   @@index([roleId])
   @@map("users")
@@ -259,7 +259,7 @@ model Warehouse {
   inventories       WarehouseInventory[]
   outgoingTransfers StockTransfer[]      @relation("TransferFrom")
   incomingTransfers StockTransfer[]      @relation("TransferTo")
-  opnames           StockOpname[]
+  posSettings       PosSetting[]         @relation("PosSettingDefaultWarehouse")
 
   @@index([userId])
   @@map("warehouses")
@@ -340,56 +340,54 @@ model StockTransferItem {
 }
 
 // ==========================================
-// STOCK OPNAME (PHYSICAL COUNT AUDIT)
+// POINT OF SALE (POS) SETTINGS & NUMBERING
 // ==========================================
 
-model StockOpname {
-  id              String       @id @default(uuid(7)) @db.Uuid
-  code            String       @unique @db.VarChar(50)
-  warehouseId     String       @map("warehouse_id") @db.Uuid
-  recorderId      String       @map("recorder_id")
-  method          OpnameMethod @default(FULL_COUNT)
-  status          OpnameStatus @default(DRAFT)
-  auditDate       DateTime     @map("audit_date") @db.Date
-  notes           String?      @db.Text
-  totalVariants   Int          @default(0) @map("total_variants")
-  totalSystemQty  Int          @default(0) @map("total_system_qty")
-  totalCountedQty Int          @default(0) @map("total_counted_qty")
-  totalDifference Int          @default(0) @map("total_difference")
-  adjustmentValue Decimal      @default(0) @map("adjustment_value") @db.Decimal(15, 2)
-  completedAt     DateTime?    @map("completed_at") @db.Timestamptz()
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz()
-
-  warehouse Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
-  recorder  User              @relation(fields: [recorderId], references: [id], onDelete: Restrict)
-  items     StockOpnameItem[]
-
-  @@index([warehouseId, status])
-  @@index([auditDate])
-  @@index([recorderId])
-  @@map("stock_opnames")
+enum PosDateTokenFormat {
+  NONE
+  YYMMDD
+  YYYYMMDD
+  YYMM
+  YYYYMM
 }
 
-model StockOpnameItem {
-  id          String              @id @default(uuid(7)) @db.Uuid
-  opnameId    String              @map("opname_id") @db.Uuid
-  variantId   String              @map("variant_id") @db.Uuid
-  sku         String              @db.VarChar(100)
-  variantName String              @map("variant_name") @db.VarChar(255)
-  productName String              @map("product_name") @db.VarChar(255)
-  thumb       String?             @db.Text
-  systemQty   Int                 @map("system_qty")
-  countedQty  Int?                @map("counted_qty")
-  difference  Int?
-  costPrice   Decimal             @map("cost_price") @db.Decimal(15, 2)
-  condition   OpnameItemCondition @default(GOOD)
-  notes       String?             @db.Text
-
-  opname  StockOpname    @relation(fields: [opnameId], references: [id], onDelete: Cascade)
-  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
-
-  @@unique([opnameId, variantId])
-  @@index([variantId])
-  @@map("stock_opname_items")
+enum PosCounterResetSchedule {
+  DAILY
+  MONTHLY
+  YEARLY
+  NEVER
 }
+
+model PosSetting {
+  id                        String                  @id @default(uuid(7))
+  txPrefix                  String                  @default("ID") @map("tx_prefix") @db.VarChar(10)
+  txDateToken               PosDateTokenFormat      @map("tx_date_token")
+  txSequenceDigit           Int                     @default(5) @map("tx_sequence_digit")
+  txSeparator               String                  @default("-") @map("tx_separator") @db.VarChar(3)
+  txResetSchedule           PosCounterResetSchedule @map("tx_reset_schedule")
+  defaultWarehouseId        String?                 @map("default_warehouse_id") @db.Uuid
+  defaultTaxPercentage      Decimal                 @default(11) @map("default_tax_percentage") @db.Decimal(5, 2)
+  autoPrintReceipt          Boolean                 @default(true) @map("auto_print_receipt")
+  allowManualItemDiscount   Boolean                 @default(true) @map("allow_manual_item_discount")
+  updatedById               String?                 @map("updated_by_id")
+  createdAt                 DateTime                @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                 DateTime                @updatedAt @map("updated_at") @db.Timestamptz()
+
+  defaultWarehouse Warehouse? @relation("PosSettingDefaultWarehouse", fields: [defaultWarehouseId], references: [id], onDelete: SetNull)
+  updatedBy        User?      @relation("PosSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([defaultWarehouseId])
+  @@index([updatedById])
+  @@map("pos_settings")
+}
+
+model PosSequenceCounter {
+  id         String   @id @default(uuid(7))
+  periodKey  String   @unique @map("period_key") @db.VarChar(20)
+  lastNumber Int      @default(0) @map("last_number")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("pos_sequence_counters")
+}
+
