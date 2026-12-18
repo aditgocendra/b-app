@@ -8,6 +8,7 @@ import { accessRouter } from './access.route'
 import { productRouter } from './product.route'
 import { inventoryRouter } from './inventory.route'
 import { posSettingsRouter } from './pos-settings.route'
+import { posTransactionsRouter } from './pos-transactions.route'
 import { uploadRouter } from './upload.route'
 
 export const v1App = new OpenAPIHono()
@@ -42,6 +43,7 @@ v1App.route('/auth', authRouter)
 v1App.route('/products', productRouter)
 v1App.route('/inventory', inventoryRouter)
 v1App.route('/pos-settings', posSettingsRouter)
+v1App.route('/pos-transactions', posTransactionsRouter)
 v1App.route('/roles', roleRouter)
 v1App.route('/users', userRouter)
 v1App.route('/access', accessRouter)

@@ -45,6 +45,8 @@ export const defaultPermissions = [
   { code: 'pos.orders.refund', name: 'Void / Refund Orders', module: 'pos', action: 'delete', description: 'Allows refunding, returning, or voiding cashier transactions.' },
   { code: 'pos.settings.view', name: 'View POS Settings', module: 'pos', action: 'view', description: 'Allows viewing POS configuration such as receipt templates, tax rules, and register preferences.' },
   { code: 'pos.settings.manage', name: 'Manage POS Settings', module: 'pos', action: 'manage', description: 'Allows updating POS configuration including receipt templates, tax rules, and register preferences.' },
+  { code: 'pos.transaction.create', name: 'Create POS Transactions', module: 'pos', action: 'create', description: 'Allows performing POS checkout, deducting stock FIFO, and generating receipts.' },
+  { code: 'pos.transaction.view', name: 'View POS Transactions', module: 'pos', action: 'view', description: 'Allows viewing POS transaction history, receipts, and sales summaries.' },
 
   // User & Access Management
   { code: 'user.view', name: 'View System Users', module: 'user', action: 'view', description: 'Allows browsing registered employee accounts and roles.' },
@@ -134,6 +136,7 @@ async function main() {
         'merk.view', 'merk.create', 'merk.edit', 'merk.delete',
         'warehouse.view', 'transfer.view', 'opname.view',
         'pos.orders.view', 'pos.settings.view', 'pos.settings.manage',
+        'pos.transaction.create', 'pos.transaction.view',
         'user.view', 'role.view', 'access.view',
       ]
     } else if (roleData.key === 'warehouse_admin') {
@@ -147,6 +150,7 @@ async function main() {
     } else {
       rolePermCodes = [
         'pos.cashier', 'pos.orders.view',
+        'pos.transaction.create', 'pos.transaction.view',
         'product.view',
       ]
     }
