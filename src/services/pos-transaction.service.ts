@@ -1,7 +1,11 @@
 import { prisma } from '../db/prisma'
 import { Prisma, BatchStatus } from '@prisma/client'
 import { PosSettingsService, POS_SETTING_ID, DEFAULT_POS_SETTING } from './pos-settings.service'
-import type { CatalogQueryInput, CheckoutInput } from '../validations/pos-transaction.schema'
+import type {
+  CatalogQueryInput,
+  CheckoutInput,
+  PosTransactionsQueryInput,
+} from '../validations/pos-transaction.schema'
 
 export interface PosCatalogVariant {
   variantId: string
@@ -62,6 +66,53 @@ export interface PosTransactionReceipt {
   items: PosReceiptItem[]
   autoPrintReceipt: boolean
 }
+
+export interface PosTransactionListItem {
+  id: string
+  code: string
+  status: 'COMPLETED' | 'VOIDED'
+  createdAt: Date
+  paymentMethod: 'CASH' | 'QRIS'
+  subtotal: string
+  discountTotal: string
+  taxAmount: string
+  totalAmount: string
+  totalQty: number
+  notes: string | null
+  cashier: { id: string; username: string; fullName: string | null }
+  warehouse: { id: string; code: string; name: string }
+}
+
+export interface PosTransactionsMeta {
+  page: number
+  limit: number
+  total: number
+  totalPages: number
+}
+
+export interface PosTransactionsListResult {
+  items: PosTransactionListItem[]
+  meta: PosTransactionsMeta
+}
+
+type PosTransactionWithItems = Prisma.PosTransactionGetPayload<{
+  include: { items: true }
+}>
+
+const toReceiptItem = (item: PosTransactionWithItems['items'][number]): PosReceiptItem => ({
+  id: item.id,
+  variantId: item.variantId,
+  sku: item.sku,
+  productName: item.productName,
+  variantName: item.variantName,
+  thumb: item.thumb,
+  qty: item.qty,
+  unitPrice: item.unitPrice.toFixed(2),
+  discountAmount: item.discountAmount.toFixed(2),
+  costPrice: item.costPrice.toFixed(2),
+  lineTotal: item.lineTotal.toFixed(2),
+  batchAllocations: (item.batchAllocations as PosReceiptItem['batchAllocations']) ?? null,
+})
 
 const round2 = (value: Prisma.Decimal): Prisma.Decimal =>
   value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
@@ -382,5 +433,173 @@ export class PosTransactionService {
         autoPrintReceipt,
       }
     })
+  }
+
+  /** Riwayat transaksi POS dengan filter gudang, pencarian, urutan, dan paginasi. */
+  static async getTransactions(query: PosTransactionsQueryInput): Promise<PosTransactionsListResult> {
+    const page = Math.max(1, query.page ?? 1)
+    const limit = Math.min(100, Math.max(1, query.limit ?? 10))
+    const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc'
+    const search = query.search?.trim()
+
+    const conditions: Prisma.PosTransactionWhereInput[] = []
+    if (query.warehouseId) {
+      conditions.push({ warehouseId: query.warehouseId })
+    }
+    if (search) {
+      const matchedCashiers = await prisma.user.findMany({
+        where: {
+          OR: [
+            { username: { contains: search, mode: 'insensitive' } },
+            { fullName: { contains: search, mode: 'insensitive' } },
+          ],
+        },
+        select: { id: true },
+      })
+      conditions.push({
+        OR: [
+          { code: { contains: search, mode: 'insensitive' } },
+          ...(matchedCashiers.length > 0
+            ? [{ cashierId: { in: matchedCashiers.map((user) => user.id) } }]
+            : []),
+        ],
+      })
+    }
+    const where: Prisma.PosTransactionWhereInput =
+      conditions.length > 0 ? { AND: conditions } : {}
+
+    const [total, rows] = await Promise.all([
+      prisma.posTransaction.count({ where }),
+      prisma.posTransaction.findMany({
+        where,
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          paymentMethod: true,
+          subtotal: true,
+          discountTotal: true,
+          taxAmount: true,
+          totalAmount: true,
+          notes: true,
+          createdAt: true,
+          cashierId: true,
+          warehouseId: true,
+          items: { select: { qty: true } },
+        },
+        orderBy: { createdAt: sortOrder },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ])
+
+    const cashierIds = [...new Set(rows.map((row) => row.cashierId))]
+    const warehouseIds = [...new Set(rows.map((row) => row.warehouseId))]
+    const [cashiers, warehouses] = await Promise.all([
+      cashierIds.length > 0
+        ? prisma.user.findMany({
+            where: { id: { in: cashierIds } },
+            select: { id: true, username: true, fullName: true },
+          })
+        : Promise.resolve([]),
+      warehouseIds.length > 0
+        ? prisma.warehouse.findMany({
+            where: { id: { in: warehouseIds } },
+            select: { id: true, code: true, name: true },
+          })
+        : Promise.resolve([]),
+    ])
+    const cashierMap = new Map(cashiers.map((cashier) => [cashier.id, cashier]))
+    const warehouseMap = new Map(warehouses.map((warehouse) => [warehouse.id, warehouse]))
+
+    const items: PosTransactionListItem[] = rows.map((row) => {
+      const cashier = cashierMap.get(row.cashierId)
+      const warehouse = warehouseMap.get(row.warehouseId)
+      return {
+        id: row.id,
+        code: row.code,
+        status: row.status,
+        createdAt: row.createdAt,
+        paymentMethod: row.paymentMethod,
+        subtotal: row.subtotal.toFixed(2),
+        discountTotal: row.discountTotal.toFixed(2),
+        taxAmount: row.taxAmount.toFixed(2),
+        totalAmount: row.totalAmount.toFixed(2),
+        totalQty: row.items.reduce((sum, item) => sum + item.qty, 0),
+        notes: row.notes,
+        cashier: {
+          id: row.cashierId,
+          username: cashier?.username ?? '-',
+          fullName: cashier?.fullName ?? null,
+        },
+        warehouse: {
+          id: row.warehouseId,
+          code: warehouse?.code ?? '-',
+          name: warehouse?.name ?? '-',
+        },
+      }
+    })
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    }
+  }
+
+  /** Detail satu transaksi POS beserta seluruh item (struk). */
+  static async getTransactionById(id: string): Promise<PosTransactionReceipt> {
+    const transaction = await prisma.posTransaction.findUnique({
+      where: { id },
+      include: { items: true },
+    })
+    if (!transaction) {
+      throw new Error('Transaction not found')
+    }
+
+    const [cashier, warehouse, setting] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: transaction.cashierId },
+        select: { id: true, username: true, fullName: true },
+      }),
+      prisma.warehouse.findUnique({
+        where: { id: transaction.warehouseId },
+        select: { id: true, code: true, name: true },
+      }),
+      prisma.posSetting.findUnique({
+        where: { id: POS_SETTING_ID },
+        select: { autoPrintReceipt: true },
+      }),
+    ])
+    if (!cashier) {
+      throw new Error('Cashier not found')
+    }
+    if (!warehouse) {
+      throw new Error('Warehouse not found')
+    }
+
+    return {
+      id: transaction.id,
+      code: transaction.code,
+      status: transaction.status,
+      paymentMethod: transaction.paymentMethod,
+      subtotal: transaction.subtotal.toFixed(2),
+      discountTotal: transaction.discountTotal.toFixed(2),
+      taxPercentage: transaction.taxPercentage.toFixed(2),
+      taxAmount: transaction.taxAmount.toFixed(2),
+      totalAmount: transaction.totalAmount.toFixed(2),
+      cashReceived: transaction.cashReceived ? transaction.cashReceived.toFixed(2) : null,
+      changeDue: transaction.changeDue ? transaction.changeDue.toFixed(2) : null,
+      notes: transaction.notes,
+      createdAt: transaction.createdAt,
+      cashier: { id: cashier.id, username: cashier.username, fullName: cashier.fullName },
+      warehouse: { id: warehouse.id, code: warehouse.code, name: warehouse.name },
+      items: transaction.items.map(toReceiptItem),
+      autoPrintReceipt: setting?.autoPrintReceipt ?? DEFAULT_POS_SETTING.autoPrintReceipt,
+    }
   }
 }
