@@ -24,6 +24,28 @@ export const CatalogQuerySchema = z.object({
   }),
 })
 
+export const PosTransactionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional().openapi({
+    example: 1,
+    description: 'Page number (1-based)',
+  }),
+  limit: z.coerce.number().int().min(1).max(100).optional().openapi({
+    example: 10,
+    description: 'Items per page (max 100)',
+  }),
+  search: z.string().trim().max(100).optional().openapi({
+    example: 'ID-261218',
+    description: 'Search by transaction code, cashier username, or cashier full name',
+  }),
+  warehouseId: z.string().uuid().optional().openapi({
+    description: 'Filter transactions by warehouse',
+  }),
+  sortOrder: z.enum(['asc', 'desc']).optional().openapi({
+    example: 'desc',
+    description: 'Sort by createdAt',
+  }),
+})
+
 // --- BODY SCHEMAS ---
 export const CheckoutItemSchema = z.object({
   variantId: z.string().uuid(),
@@ -151,5 +173,39 @@ export const PosTransactionReceiptSchema = z.object({
   autoPrintReceipt: z.boolean().openapi({ example: true }),
 })
 
+// --- LIST / DETAIL SCHEMAS ---
+export const PosTransactionListItemSchema = z.object({
+  id: z.string(),
+  code: z.string().openapi({ example: 'ID-261218-00001' }),
+  status: PosTransactionStatusEnum.openapi({ example: 'COMPLETED' }),
+  createdAt: z.string().or(z.date()).openapi({ example: '2026-12-18T10:00:00.000Z' }),
+  paymentMethod: PosPaymentMethodEnum.openapi({ example: 'CASH' }),
+  subtotal: z.string().openapi({ example: '150000.00' }),
+  discountTotal: z.string().openapi({ example: '5000.00' }),
+  taxAmount: z.string().openapi({ example: '15950.00' }),
+  totalAmount: z.string().openapi({ example: '160950.00' }),
+  totalQty: z.number().int().openapi({ example: 3 }),
+  notes: z.string().nullable().optional(),
+  cashier: PosTransactionCashierSchema,
+  warehouse: PosTransactionWarehouseSchema,
+})
+
+export const PosTransactionsMetaSchema = z.object({
+  page: z.number().int().openapi({ example: 1 }),
+  limit: z.number().int().openapi({ example: 10 }),
+  total: z.number().int().openapi({ example: 42 }),
+  totalPages: z.number().int().openapi({ example: 5 }),
+})
+
+export const PosTransactionsListSchema = z.object({
+  items: z.array(PosTransactionListItemSchema),
+  meta: PosTransactionsMetaSchema,
+})
+
+export const PosTransactionDetailSchema = PosTransactionReceiptSchema.extend({
+  voidedAt: z.string().or(z.date()).nullable().optional(),
+})
+
 export type CatalogQueryInput = z.infer<typeof CatalogQuerySchema>
 export type CheckoutInput = z.infer<typeof CheckoutSchema>
+export type PosTransactionsQueryInput = z.infer<typeof PosTransactionsQuerySchema>
