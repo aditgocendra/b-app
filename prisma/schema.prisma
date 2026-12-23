@@ -87,6 +87,7 @@ model User {
   stockOpnames        StockOpname[]        @relation("StockOpnameRecorder")
   posSettingsUpdated  PosSetting[]         @relation("PosSettingUpdatedBy")
   posTransactions     PosTransaction[]     @relation("PosTransactionCashier")
+  marketplaceStores   MarketplaceStore[]
 
   @@index([roleId])
   @@map("users")
@@ -265,6 +266,8 @@ model Warehouse {
   opnames           StockOpname[]
   posSettings       PosSetting[]         @relation("PosSettingDefaultWarehouse")
   posTransactions   PosTransaction[]
+  marketplaceStores      MarketplaceStore[]
+  marketplaceOauthStates MarketplaceOAuthState[]
 
   @@index([userId])
   @@map("warehouses")
@@ -349,22 +352,22 @@ model StockTransferItem {
 // ==========================================
 
 model StockOpname {
-  id               String       @id @default(uuid(7)) @db.Uuid
-  code             String       @unique @db.VarChar(50) // Contoh: "OPN-202611-0001"
-  warehouseId      String       @map("warehouse_id") @db.Uuid
-  recorderId       String       @map("recorder_id") // Tanpa @db.Uuid agar cocok dengan User.id (text)
-  method           OpnameMethod @default(FULL_COUNT)
-  status           OpnameStatus @default(DRAFT)
-  auditDate        DateTime     @map("audit_date") @db.Date
-  notes            String?      @db.Text
-  totalVariants    Int          @default(0) @map("total_variants")
-  totalSystemQty   Int          @default(0) @map("total_system_qty")
-  totalCountedQty  Int          @default(0) @map("total_counted_qty")
-  totalDifference  Int          @default(0) @map("total_difference")
-  adjustmentValue  Decimal      @default(0) @map("adjustment_value") @db.Decimal(15, 2)
-  completedAt      DateTime?    @map("completed_at") @db.Timestamptz()
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz()
+  id              String       @id @default(uuid(7)) @db.Uuid
+  code            String       @unique @db.VarChar(50) // Contoh: "OPN-202611-0001"
+  warehouseId     String       @map("warehouse_id") @db.Uuid
+  recorderId      String       @map("recorder_id") // Tanpa @db.Uuid agar cocok dengan User.id (text)
+  method          OpnameMethod @default(FULL_COUNT)
+  status          OpnameStatus @default(DRAFT)
+  auditDate       DateTime     @map("audit_date") @db.Date
+  notes           String?      @db.Text
+  totalVariants   Int          @default(0) @map("total_variants")
+  totalSystemQty  Int          @default(0) @map("total_system_qty")
+  totalCountedQty Int          @default(0) @map("total_counted_qty")
+  totalDifference Int          @default(0) @map("total_difference")
+  adjustmentValue Decimal      @default(0) @map("adjustment_value") @db.Decimal(15, 2)
+  completedAt     DateTime?    @map("completed_at") @db.Timestamptz()
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz()
 
   warehouse Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   recorder  User              @relation("StockOpnameRecorder", fields: [recorderId], references: [id], onDelete: Restrict)
@@ -377,20 +380,20 @@ model StockOpname {
 }
 
 model StockOpnameItem {
-  id           String              @id @default(uuid(7)) @db.Uuid
-  opnameId     String              @map("opname_id") @db.Uuid
-  variantId    String              @map("variant_id") @db.Uuid
+  id          String              @id @default(uuid(7)) @db.Uuid
+  opnameId    String              @map("opname_id") @db.Uuid
+  variantId   String              @map("variant_id") @db.Uuid
   // Snapshot agar riwayat opname tetap utuh jika master produk berubah
-  sku          String              @db.VarChar(100)
-  variantName  String              @map("variant_name") @db.VarChar(255)
-  productName  String              @map("product_name") @db.VarChar(255)
-  thumb        String?             @db.Text
-  systemQty    Int                 @map("system_qty")
-  countedQty   Int?                @map("counted_qty")
-  difference   Int?
-  costPrice    Decimal             @map("cost_price") @db.Decimal(15, 2)
-  condition    OpnameItemCondition @default(GOOD)
-  notes        String?             @db.Text
+  sku         String              @db.VarChar(100)
+  variantName String              @map("variant_name") @db.VarChar(255)
+  productName String              @map("product_name") @db.VarChar(255)
+  thumb       String?             @db.Text
+  systemQty   Int                 @map("system_qty")
+  countedQty  Int?                @map("counted_qty")
+  difference  Int?
+  costPrice   Decimal             @map("cost_price") @db.Decimal(15, 2)
+  condition   OpnameItemCondition @default(GOOD)
+  notes       String?             @db.Text
 
   opname  StockOpname    @relation(fields: [opnameId], references: [id], onDelete: Cascade)
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
@@ -448,6 +451,7 @@ model PosSequenceCounter {
   lastNumber Int      @default(0) @map("last_number")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
   @@map("pos_sequence_counters")
 }
 
@@ -517,4 +521,66 @@ model PosTransactionItem {
   @@unique([transactionId, variantId])
   @@index([variantId])
   @@map("pos_transaction_items")
+}
+
+// ==========================================
+// MARKETPLACE INTEGRATION
+// ==========================================
+
+enum MarketplacePlatform {
+  SHOPEE
+  TIKTOK_SHOP
+}
+
+enum MarketplaceAuthStatus {
+  CONNECTED
+  DISCONNECTED
+  EXPIRED
+}
+
+model MarketplaceStore {
+  id                 String                @id @default(uuid(7))
+  userId             String?               @map("user_id")
+  warehouseId        String                @map("warehouse_id") @db.Uuid
+  platform           MarketplacePlatform
+  externalShopId     String                @map("external_shop_id") // shop_id Shopee sebagai string
+  storeName          String                @map("store_name")
+  storeUrl           String?               @map("store_url")
+  accountLabel       String?               @map("account_label")
+  status             MarketplaceAuthStatus @default(DISCONNECTED)
+  syncStock          Boolean               @default(true) @map("sync_stock")
+  syncOrders         Boolean               @default(true) @map("sync_orders")
+  activeProductCount Int                   @default(0) @map("active_product_count")
+  lastSyncedAt       DateTime?             @map("last_synced_at") @db.Timestamptz()
+  accessTokenEnc     String?               @map("access_token_enc") @db.Text
+  refreshTokenEnc    String?               @map("refresh_token_enc") @db.Text
+  tokenExpiresAt     DateTime?             @map("token_expires_at") @db.Timestamptz()
+  refreshExpiresAt   DateTime?             @map("refresh_expires_at") @db.Timestamptz()
+  authExpiresAt      DateTime?             @map("auth_expires_at") @db.Timestamptz()
+  lastError          String?               @map("last_error") @db.Text
+  refreshLockedUntil DateTime?             @map("refresh_locked_until") @db.Timestamptz()
+  refreshLockOwner   String?               @map("refresh_lock_owner")
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz()
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([platform, externalShopId])
+  @@map("marketplace_stores")
+}
+
+model MarketplaceOAuthState {
+  state       String              @id
+  platform    MarketplacePlatform
+  warehouseId String              @map("warehouse_id") @db.Uuid
+  userId      String?             @map("user_id")
+  requestedBy String              @map("requested_by")
+  expiresAt   DateTime            @map("expires_at") @db.Timestamptz()
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("marketplace_oauth_states")
 }

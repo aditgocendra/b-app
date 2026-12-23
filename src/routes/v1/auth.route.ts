@@ -346,7 +346,7 @@ authRouter.openapi(loginRoute, async (c) => {
     setCookie(c, COOKIE_NAME, refreshToken, {
       httpOnly: true,
       secure: isProduction,
-      sameSite: 'Strict',
+      sameSite: 'Lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60, // 7 days
     })
@@ -392,7 +392,7 @@ authRouter.openapi(refreshRoute, async (c) => {
     setCookie(c, COOKIE_NAME, newRefreshToken, {
       httpOnly: true,
       secure: isProduction,
-      sameSite: 'Strict',
+      sameSite: 'Lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60,
     })
@@ -427,7 +427,7 @@ authRouter.openapi(logoutRoute, async (c) => {
   deleteCookie(c, COOKIE_NAME, {
     path: '/',
     secure: isProduction,
-    sameSite: 'Strict',
+    sameSite: 'Lax',
   })
 
   return c.json(
